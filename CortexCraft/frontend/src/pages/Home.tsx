@@ -100,7 +100,7 @@ const Home = () => {
       {/* Navigation */}
       <nav className="nav">
         <div style={{ fontWeight: 800, fontSize: '1.25rem', color: '#4F46E5', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }} onClick={() => navigate("/home")}>
-          <div style={{ background: '#4F46E5', color: '#fff', width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><GraduationCap size={18} /></div>
+          <img src="/coding.png" alt="CortexCraft" style={{ width: 32, height: 32, borderRadius: 8, objectFit: 'contain' }} />
           CortexCraft
         </div>
         
