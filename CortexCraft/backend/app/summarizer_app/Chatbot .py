@@ -123,7 +123,7 @@ def ollama_generate(prompt: str, system: str = "") -> str:
     except requests.exceptions.ConnectionError:
         raise HTTPException(
             status_code=503,
-            detail="❌ Ollama connect nahi ho raha. 'ollama serve' command run karo terminal mein."
+            detail="❌ Unable to connect to Ollama. Please run 'ollama serve' in terminal."
         )
     except requests.exceptions.Timeout:
         raise HTTPException(
@@ -160,7 +160,7 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
         doc.close()
         full_text = "\n\n".join(text_parts)
         if not full_text.strip():
-            return "⚠️ PDF mein readable text nahi mila (scanned image ho sakta hai)."
+            return "⚠️ No readable text found in PDF (it may be a scanned image)."
         return full_text
     except ImportError:
         raise HTTPException(
@@ -226,7 +226,7 @@ def extract_text_from_image(file_bytes: bytes) -> str:
         from PIL import Image
         img = Image.open(io.BytesIO(file_bytes))
         text = pytesseract.image_to_string(img, lang="eng+hin")  # Hindi + English
-        return text.strip() if text.strip() else "⚠️ Image mein readable text nahi mila."
+        return text.strip() if text.strip() else "⚠️ No readable text found in image."
     except ImportError:
         return "⚠️ Image text extraction ke liye pytesseract ya llava model chahiye."
     except Exception as e:
@@ -327,30 +327,30 @@ async def summarize_document(file: UploadFile = File(...)):
     raw_text, file_type = extract_text(file_bytes, content_type, file.filename or "file")
 
     if not raw_text.strip():
-        raise HTTPException(status_code=422, detail="File mein koi readable text nahi mila.")
+        raise HTTPException(status_code=422, detail="No readable text found in file.")
 
-    # Truncate karo LLM ke liye
+    # Truncate for LLM limit
     truncated = truncate_text(raw_text, max_chars=6000)
 
-    # Summary generate karo
-    system_prompt = """Tu ek expert document analyzer hai. 
-Tujhe documents ki clear, structured summary banani hai Hindi aur English mix mein (Hinglish).
-Summary mein ye cheezein zaroor shamil kar:
-- Main points (bullet points mein)
-- Key findings ya conclusions  
-- Important numbers ya facts
+    # Generate summary
+    system_prompt = """You are an expert document analyzer.
+Create a clear, structured summary of the document in professional English.
+Make sure to include:
+- Main points (in bullet points)
+- Key findings or conclusions
+- Important numbers or facts
 - Overall context
 
-Format: Clean aur readable. Markdown use kar."""
+Format: Clean and readable using Markdown."""
 
-    user_prompt = f"""Ye document ka text hai:
+    user_prompt = f"""Here is the document text:
 
 ---
 {truncated}
 ---
 
-Is document ki ek comprehensive summary banao. 
-Pehle ek short title do (1 line), phir detailed summary."""
+Provide a comprehensive summary of this document.
+First provide a short title (1 line), followed by the detailed summary."""
 
     summary = ollama_generate(user_prompt, system_prompt)
 
@@ -382,19 +382,19 @@ async def chat(request: ChatRequest):
         context: Document summaries (frontend se automatically aata hai)
     """
     if not request.message.strip():
-        raise HTTPException(status_code=400, detail="Message empty nahi hona chahiye.")
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
     # System prompt
-    system_prompt = """Tu ek helpful AI assistant hai jo document questions answer karta hai.
+    system_prompt = """You are a helpful AI assistant that answers questions based on document context.
 
 Rules:
-1. Context mein diye gaye documents ke basis pe jawab do
-2. Agar context mein answer nahi hai toh clearly bolo
-3. Hinglish mein jawab do (Hindi + English mix) — friendly tone
-4. Accurate aur helpful raho
-5. Agar user document ke baare mein pooche jo context mein nahi hai, toh clearly indicate karo
-6. Technical terms English mein rakh sakte ho
-7. Structured jawab do — bullet points, headings use karo jab zaroorat ho"""
+1. Answer questions strictly based on the provided document context when available.
+2. If the answer is not present in the context, state so clearly.
+3. Respond in clear, professional English with a friendly and helpful tone.
+4. Be accurate, clear, and concise.
+5. If the user asks about document context that is missing, clearly state so.
+6. Use technical terms accurately in English.
+7. Provide structured answers — use bullet points and headings when appropriate."""
 
     # Full prompt with context
     user_prompt = f"""=== DOCUMENT CONTEXT ===
@@ -404,8 +404,8 @@ Rules:
 {request.message}
 
 === INSTRUCTION ===
-Context ke basis pe helpful jawab do. Agar context mein relevant information hai toh use karo.
-Agar nahi hai toh general knowledge se jawab do aur clearly batao ki ye document-based nahi hai."""
+Provide a helpful answer based on the context. If the context contains relevant information, use it.
+If not, answer using general knowledge and clearly state that the answer is not based on the uploaded document."""
 
     reply = ollama_generate(user_prompt, system_prompt)
 
@@ -441,8 +441,8 @@ async def chat_stream(request: ChatRequest):
     """
     from fastapi.responses import StreamingResponse
 
-    system_prompt = """Tu ek helpful AI assistant hai jo document questions answer karta hai.
-Hinglish mein jawab do. Context ke basis pe accurate jawab do."""
+    system_prompt = """You are a helpful AI assistant that answers questions based on document context.
+Respond in clear, professional English based on context accurately."""
 
     user_prompt = f"""Context:\n{request.context}\n\nQuestion: {request.message}"""
 

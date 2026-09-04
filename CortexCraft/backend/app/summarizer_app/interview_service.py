@@ -52,7 +52,7 @@ class InterviewService:
                 timeout=60.0
             )
             if resp.status_code == 200:
-                return resp.json().get("response", "Pratikriya nahi mil saki.")
+                return resp.json().get("response", "Failed to receive response.")
         except Exception as e:
             print(f"Ollama fetch error: {e}")
         return "I'm having trouble connecting to the local AI brain."

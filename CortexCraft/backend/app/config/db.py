@@ -3,7 +3,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import ServerSelectionTimeoutError
 
 # Check both MONGODB_URL and DATABASE_URL
-MONGODB_URL   = os.getenv("MONGODB_URL") or os.getenv("DATABASE_URL") or "mongodb://localhost:27017"
+MONGODB_URL   = os.getenv("DATABASE_URL") or "mongodb://localhost:27017"
 DATABASE_NAME = "cortexcraft"
 
 client = None

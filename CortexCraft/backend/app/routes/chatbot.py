@@ -35,10 +35,10 @@ def _fallback_reply(context: str, question: str) -> str:
     snippet = " ".join(p.strip() for p in parts[:2] if p.strip())[:260]
     if snippet:
         return (
-            f"Quick reply (fast mode): context ke basis par lagta hai ki {snippet} "
-            f"\n\nTumhara question: \"{question}\". Agar detailed answer chahiye to same question dobara bhejo."
+            f"Quick reply (fast mode): based on the context, it appears that {snippet} "
+            f"\n\nYour question: \"{question}\". If you need a detailed answer, please re-send your question."
         )
-    return "Quick reply: context limited hai, please thoda specific question bhejo."
+    return "Quick reply: context is limited, please send a more specific question."
 
 
 def _ollama_generate(prompt: str, system: str = "") -> str:
@@ -65,7 +65,7 @@ def _ollama_generate(prompt: str, system: str = "") -> str:
         except requests.exceptions.ConnectionError as e:
             raise HTTPException(
                 status_code=503,
-                detail="Ollama connect nahi ho raha. Pehle `ollama serve` run karo.",
+                detail="Unable to connect to Ollama. Please run `ollama serve` first.",
             ) from e
         except requests.exceptions.Timeout as e:
             last_timeout = e
@@ -74,7 +74,7 @@ def _ollama_generate(prompt: str, system: str = "") -> str:
                 continue
             raise OllamaTimeoutError("Ollama timeout after retries") from e
         except json.JSONDecodeError as e:
-            raise HTTPException(status_code=502, detail="Ollama response JSON parse fail.") from e
+            raise HTTPException(status_code=502, detail="Failed to parse Ollama response JSON.") from e
         except requests.exceptions.RequestException as e:
             raise HTTPException(status_code=502, detail=f"Ollama error: {e}") from e
 
@@ -105,17 +105,17 @@ async def chat_health() -> dict:
 @router.post("/chat")
 async def chat_with_context(request: ChatRequest) -> dict:
     if not (request.message or "").strip():
-        raise HTTPException(status_code=400, detail="Message empty nahi hona chahiye.")
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
-    system_prompt = """Tu ek helpful AI assistant hai jo document questions answer karta hai.
+    system_prompt = """You are a helpful AI assistant that answers questions based on document context.
 
 Rules:
-1. Context mein diye gaye documents ke basis pe jawab do
-2. Agar context mein answer nahi hai toh clearly bolo
-3. Hinglish mein jawab do (Hindi + English mix) — friendly tone
-4. Accurate aur helpful raho
-5. Technical terms English mein rakh sakte ho
-6. Structured jawab do — bullet points, headings use karo jab zaroorat ho"""
+1. Answer questions strictly based on the provided document context when available.
+2. If the answer is not present in the context, state so clearly.
+3. Respond in clear, professional English with a friendly and helpful tone.
+4. Be accurate, clear, and concise.
+5. Use technical terms accurately in English.
+6. Provide structured answers — use bullet points and headings when appropriate."""
 
     context = (request.context or "").strip()
     if len(context) > MAX_CONTEXT_CHARS:
@@ -128,8 +128,8 @@ Rules:
 {request.message}
 
 === INSTRUCTION ===
-Context ke basis pe helpful jawab do. Agar context mein relevant information hai toh use karo.
-Agar nahi hai toh general knowledge se jawab do aur clearly batao ki ye document-based nahi hai."""
+Provide a helpful answer based on the context. If the context contains relevant information, use it.
+If not, answer using general knowledge and clearly state that the answer is not based on the uploaded document."""
 
     try:
         reply = await run_in_threadpool(_ollama_generate, user_prompt, system_prompt)
@@ -150,7 +150,7 @@ async def upload_context_file(file: UploadFile = File(...)) -> dict:
 
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file empty hai.")
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     bio = io.BytesIO(content)
     bio.filename = file.filename.lower()
@@ -161,7 +161,7 @@ async def upload_context_file(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail=f"File extraction failed: {e}")
 
     if not text or not text.strip():
-        raise HTTPException(status_code=422, detail="File mein readable text nahi mila.")
+        raise HTTPException(status_code=422, detail="No readable text found in file.")
 
     compact = " ".join(text.split())
     preview = compact[:2200]
@@ -179,7 +179,7 @@ async def upload_context_file(file: UploadFile = File(...)) -> dict:
 @router.post("/chat/upload")
 async def chat_with_file(
     file: UploadFile = File(...),
-    question: str = Query(..., description="File ke baare mein poochho"),
+    question: str = Query(..., description="Ask a question about the file"),
 ) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file uploaded")
@@ -188,7 +188,7 @@ async def chat_with_file(
 
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file empty hai.")
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     bio = io.BytesIO(content)
     bio.filename = file.filename.lower()
@@ -199,15 +199,15 @@ async def chat_with_file(
         raise HTTPException(status_code=400, detail=f"File extraction failed: {e}")
 
     if not text or not text.strip():
-        raise HTTPException(status_code=422, detail="File mein readable text nahi mila.")
+        raise HTTPException(status_code=422, detail="No readable text found in file.")
 
     context = f"=== {file.filename} ===\n{text[:5000]}"
-    system_prompt = "Tu ek helpful document Q&A assistant hai. Hinglish mein jawab do — friendly aur helpful tone."
+    system_prompt = "You are a helpful document Q&A assistant. Respond in clear, professional English with a friendly and helpful tone."
     user_prompt = f"""{context}
 
 Question: {question}
 
-Document ke content ke basis pe answer do."""
+Please answer based on the content of the document in English."""
 
     try:
         reply = await run_in_threadpool(_ollama_generate, user_prompt, system_prompt)

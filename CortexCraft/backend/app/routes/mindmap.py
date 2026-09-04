@@ -17,12 +17,12 @@ class MindmapTopicRequest(BaseModel):
 @router.post("/upload")
 async def upload_file(file: UploadFile = File(...)) -> dict:
     if not file.filename:
-        raise HTTPException(status_code=400, detail="File ka name missing hai.")
+        raise HTTPException(status_code=400, detail="Filename missing.")
 
     # Avoid reading twice: UploadFile.read() se better control ke liye underlying file read
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file empty hai.")
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     bio = io.BytesIO(content)
     bio.filename = file.filename.lower()
@@ -32,12 +32,12 @@ async def upload_file(file: UploadFile = File(...)) -> dict:
     except RequestsReadTimeout:
         raise HTTPException(
             status_code=504,
-            detail="Ollama ne reply dene me time liya. Thoda wait karein / model load ho jane dein. (Keywords step timeout)",
+            detail="Ollama timed out responding. Please wait for model loading.",
         )
     except RequestsConnectionError:
         raise HTTPException(
             status_code=503,
-            detail="Ollama server reachable nahi hai. Pehle `ollama serve` chalao aur verify karo (localhost:11434).",
+            detail="Ollama server is unreachable. Please ensure `ollama serve` is running (localhost:11434).",
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Mindmap generate failed: {e}")
@@ -52,7 +52,7 @@ async def upload_file(file: UploadFile = File(...)) -> dict:
 async def generate_for_topic(req: MindmapTopicRequest) -> dict:
     topic = (req.topic or "").strip()
     if not topic:
-        raise HTTPException(status_code=400, detail="`topic` required hai.")
+        raise HTTPException(status_code=400, detail="`topic` is required.")
 
     try:
         tree = await run_in_threadpool(generate_tree, topic)
@@ -60,12 +60,12 @@ async def generate_for_topic(req: MindmapTopicRequest) -> dict:
     except RequestsReadTimeout:
         raise HTTPException(
             status_code=504,
-            detail="Ollama ne reply dene me time liya. Thoda wait karein / model load ho jane dein. (Tree step timeout)",
+            detail="Ollama timed out responding. Please wait for model loading.",
         )
     except RequestsConnectionError:
         raise HTTPException(
             status_code=503,
-            detail="Ollama server reachable nahi hai. Pehle `ollama serve` chalao aur verify karo (localhost:11434).",
+            detail="Ollama server is unreachable. Please ensure `ollama serve` is running (localhost:11434).",
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Mindmap topic generate failed: {e}")

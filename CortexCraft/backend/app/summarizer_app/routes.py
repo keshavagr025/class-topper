@@ -271,19 +271,19 @@ async def summarize_file(file: UploadFile = File(...)):
         if not text.strip():
             raise HTTPException(status_code=400, detail="Unable to extract text")
 
-        # ── Ollama se AI summary generate karo ──
-        system_prompt = """Tu ek expert document analyzer hai.
-Tujhe documents ki clear, structured summary banani hai Hindi aur English mix mein (Hinglish).
-Summary mein ye cheezein zaroor shamil kar:
-- Main points (bullet points mein)
-- Key findings ya conclusions
-- Important numbers ya facts
+        # ── Generate AI summary via Ollama ──
+        system_prompt = """You are an expert document analyzer.
+Create a clear, structured summary of the document in professional English.
+Make sure to include:
+- Main points (in bullet points)
+- Key findings or conclusions
+- Important numbers or facts
 - Overall context
-Format: Clean aur readable. Markdown use kar."""
+Format: Clean and readable using Markdown."""
 
         truncated = truncate_text(text, max_chars=6000)
-        user_prompt = f"""Ye document ka text hai:\n\n---\n{truncated}\n---\n\nIs document ki ek comprehensive summary banao.
-Pehle ek short title do (1 line), phir detailed summary."""
+        user_prompt = f"""Here is the document text:\n\n---\n{truncated}\n---\n\nProvide a comprehensive summary of this document.
+First provide a short title (1 line), followed by the detailed summary."""
 
         loop = asyncio.get_event_loop()
         summary = await loop.run_in_executor(
@@ -464,21 +464,21 @@ async def chat_with_context(request: ChatRequest):
         context : Document summaries — frontend se automatically aata hai (optional)
 
     Returns:
-        reply   : AI ka jawab
+        reply   : AI response
         model   : Ollama model naam
     """
     if not request.message.strip():
-        raise HTTPException(status_code=400, detail="Message empty nahi hona chahiye.")
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
-    system_prompt = """Tu ek helpful AI assistant hai jo document questions answer karta hai.
+    system_prompt = """You are a helpful AI assistant that answers questions based on document context.
 
 Rules:
-1. Context mein diye gaye documents ke basis pe jawab do
-2. Agar context mein answer nahi hai toh clearly bolo
-3. Hinglish mein jawab do (Hindi + English mix) — friendly tone rakh
-4. Accurate aur helpful raho
-5. Technical terms English mein rakh sakte ho
-6. Structured jawab do — bullet points, headings use karo jab zaroorat ho"""
+1. Answer questions strictly based on the provided document context when available.
+2. If the answer is not present in the context, state so clearly.
+3. Respond in clear, professional English with a friendly and helpful tone.
+4. Be accurate, clear, and concise.
+5. Use technical terms accurately in English.
+6. Provide structured answers — use bullet points and headings when appropriate."""
 
     user_prompt = f"""=== DOCUMENT CONTEXT ===
 {request.context}
@@ -487,8 +487,8 @@ Rules:
 {request.message}
 
 === INSTRUCTION ===
-Context ke basis pe helpful jawab do. Agar context mein relevant information hai toh use karo.
-Agar nahi hai toh general knowledge se jawab do aur clearly batao ki ye document-based nahi hai."""
+Provide a helpful answer based on the context. If the context contains relevant information, use it.
+If not, answer using general knowledge and clearly state that the answer is not based on the uploaded document."""
 
     try:
         loop = asyncio.get_event_loop()
@@ -522,7 +522,7 @@ async def chat_with_file(
         question : File ke baare mein kya poochna hai
 
     Returns:
-        reply    : AI ka jawab
+        reply    : AI response
         summary  : File ki extracted summary
     """
     if not file.filename:
@@ -542,20 +542,19 @@ async def chat_with_file(
         )
 
         if not raw_text.strip():
-            raise HTTPException(status_code=422, detail="File mein readable text nahi mila.")
+            raise HTTPException(status_code=422, detail="No readable text found in file.")
 
         truncated = truncate_text(raw_text, max_chars=5000)
         context = f"=== {file.filename} ===\n{truncated}"
 
-        system_prompt = """Tu ek helpful document Q&A assistant hai.
-Document context ke basis pe clear aur accurate jawab do.
-Hinglish mein jawab do — friendly aur helpful tone."""
+        system_prompt = """You are a helpful document Q&A assistant.
+Provide clear and accurate answers based on the document context in professional English with a friendly and helpful tone."""
 
         user_prompt = f"""{context}
 
 Question: {question}
 
-Document ke content ke basis pe answer do."""
+Please answer based on the content of the document in English."""
 
         reply = await loop.run_in_executor(
             None,

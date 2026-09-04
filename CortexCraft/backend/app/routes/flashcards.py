@@ -12,11 +12,11 @@ router = APIRouter(tags=["flashcards"])
 @router.post("/flashcards/generate")
 async def flashcards_from_file(file: UploadFile = File(...)) -> dict:
     if not file.filename:
-        raise HTTPException(status_code=400, detail="File ka name missing hai.")
+        raise HTTPException(status_code=400, detail="Filename missing.")
 
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file empty hai.")
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     bio = io.BytesIO(content)
     bio.filename = file.filename.lower()
@@ -27,7 +27,7 @@ async def flashcards_from_file(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail=f"File extraction failed: {e}")
 
     if not text or not text.strip():
-        raise HTTPException(status_code=400, detail="Document text empty nikla.")
+        raise HTTPException(status_code=400, detail="Document text was empty.")
 
     try:
         cards = await run_in_threadpool(generate_flashcards, text)
@@ -38,7 +38,7 @@ async def flashcards_from_file(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=502, detail=f"Ollama flashcards error: {cards['error']}")
 
     if not isinstance(cards, list) or not cards:
-        raise HTTPException(status_code=502, detail="Flashcards parse nahi hue. Ollama output check karo.")
+        raise HTTPException(status_code=502, detail="Failed to parse flashcards from Ollama output.")
 
     normalized = []
     for c in cards:
@@ -50,6 +50,6 @@ async def flashcards_from_file(file: UploadFile = File(...)) -> dict:
             normalized.append({"question": q, "answer": a})
 
     if not normalized:
-        raise HTTPException(status_code=502, detail="Flashcards empty aaye. Different doc try karo.")
+        raise HTTPException(status_code=502, detail="No flashcards generated. Please try a different document.")
 
     return {"filename": file.filename, "flashcards": normalized}
