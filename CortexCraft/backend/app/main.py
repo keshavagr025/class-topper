@@ -40,6 +40,8 @@ from routes.chatbot import router as chatbot_router
 # pyrefly: ignore [missing-import]
 from routes.analytics import router as analytics_router
 # pyrefly: ignore [missing-import]
+from summarizer_app.study_plan import router as study_plan_router
+# pyrefly: ignore [missing-import]
 from routes.auth import router as auth_router
 # pyrefly: ignore [missing-import]
 from config.db import connect_to_mongo, close_mongo_connection
@@ -94,6 +96,7 @@ app.include_router(quiz_router,         prefix="/api")
 app.include_router(flashcards_router,   prefix="/api")
 app.include_router(chatbot_router,      prefix="/api")
 app.include_router(analytics_router,    prefix="/api")
+app.include_router(study_plan_router,   prefix="/api")
 
 
 @app.get("/")
