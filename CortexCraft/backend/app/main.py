@@ -44,7 +44,7 @@ from summarizer_app.study_plan import router as study_plan_router
 # pyrefly: ignore [missing-import]
 from routes.auth import router as auth_router
 # pyrefly: ignore [missing-import]
-from config.db import connect_to_mongo, close_mongo_connection
+from config.db import connect_to_mongo, close_mongo_connection, ensure_database
 # pyrefly: ignore [missing-import]
 from socket_coding import sio          # Socket.IO AsyncServer instance
 
@@ -104,6 +104,8 @@ def root():
     return {
         "message": "API running 🚀",
         "endpoints": [
+            "/health",
+            "/api/health",
             "/summarize",
             "/mindmap/upload",
             "/mindmap/topic",
@@ -113,6 +115,23 @@ def root():
             "/chat/upload",
             "/chat/health"
         ]
+    }
+
+
+@app.get("/health")
+@app.get("/api/health")
+async def health_check():
+    database = await ensure_database()
+    db_connected = False
+    if database is not None:
+        try:
+            await database.client.admin.command("ping")
+            db_connected = True
+        except Exception:
+            db_connected = False
+    return {
+        "status": "ok" if db_connected else "degraded",
+        "database": "connected" if db_connected else "disconnected",
     }
 
 

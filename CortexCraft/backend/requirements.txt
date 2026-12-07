@@ -9,6 +9,8 @@ google-generativeai
 python-docx
 groq
 motor
+dnspython
+certifi
 websockets
 requests
 pydantic

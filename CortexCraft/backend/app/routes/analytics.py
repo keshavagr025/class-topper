@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Body
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 from datetime import datetime
-from config.db import get_database
+from config.db import ensure_database
 from bson import ObjectId
 import json
 import requests
@@ -28,7 +28,7 @@ class RoadmapRequest(BaseModel):
 
 @router.post("/analytics/quiz-result")
 async def save_quiz_result(data: QuizResult):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
     
@@ -56,7 +56,7 @@ async def save_quiz_result(data: QuizResult):
 
 @router.get("/analytics/dashboard/{user_id}")
 async def get_dashboard_stats(user_id: str):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
     

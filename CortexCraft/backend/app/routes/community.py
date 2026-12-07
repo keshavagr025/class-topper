@@ -4,7 +4,7 @@ from typing import Dict, List, Optional
 import json
 import os
 import secrets
-from config.db import get_database
+from config.db import ensure_database
 from bson import ObjectId
 from datetime import datetime
 import asyncio
@@ -67,7 +67,7 @@ manager = ConnectionManager()
 @router.websocket("/ws/community/{channel_id}/{user_id}/{user_name}")
 async def websocket_endpoint(websocket: WebSocket, channel_id: str, user_id: str, user_name: str):
     await manager.connect(websocket, channel_id, user_id, user_name)
-    db = get_database()
+    db = await ensure_database()
     
     # Broadcast Presence 
     await manager.broadcast_presence(channel_id)
@@ -175,7 +175,7 @@ async def run_cognitive_watchdog(channel_id: str, sender_name: str, content: str
 
 @router.get("/community/servers")
 async def get_servers():
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         return []
     try:
@@ -205,7 +205,7 @@ async def get_servers():
 
 @router.post("/community/servers")
 async def create_server(server: ServerCreate):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
     
@@ -217,7 +217,7 @@ async def create_server(server: ServerCreate):
 
 @router.get("/community/channels/{server_id}")
 async def get_channels(server_id: str):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         return []
     
@@ -248,7 +248,7 @@ async def get_channels(server_id: str):
 
 @router.post("/community/channels")
 async def create_channel(channel: ChannelCreate):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
     
@@ -260,7 +260,7 @@ async def create_channel(channel: ChannelCreate):
 
 @router.get("/community/messages/{channel_id}")
 async def get_messages(channel_id: str):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         return []
     
@@ -279,7 +279,7 @@ async def get_messages(channel_id: str):
 
 @router.put("/community/messages/{message_id}")
 async def update_message(message_id: str, edit_data: MessageEdit):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
     
@@ -307,7 +307,7 @@ async def update_message(message_id: str, edit_data: MessageEdit):
 
 @router.delete("/community/messages/{message_id}")
 async def delete_message(message_id: str, user_id: str):
-    db = get_database()
+    db = await ensure_database()
     if db is None:
         raise HTTPException(status_code=500, detail="Database not connected")
         

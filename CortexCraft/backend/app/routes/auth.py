@@ -4,7 +4,7 @@ from bson import ObjectId
 import random
 
 # pyrefly: ignore [missing-import]
-from config.db import get_database
+from config.db import ensure_database
 # pyrefly: ignore [missing-import]
 from models.user import UserSignup, UserLogin, GoogleLoginRequest, SendOTPRequest, VerifyOTPRequest
 # pyrefly: ignore [missing-import]
@@ -14,14 +14,20 @@ from utils.email import send_otp_email
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
-@router.post("/signup", status_code=status.HTTP_201_CREATED)
-async def signup(signup_data: UserSignup):
-    db = get_database()
+
+async def _require_database():
+    db = await ensure_database()
     if db is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Database connection is not active"
         )
+    return db
+
+
+@router.post("/signup", status_code=status.HTTP_201_CREATED)
+async def signup(signup_data: UserSignup):
+    db = await _require_database()
         
     email_clean = signup_data.email.strip().lower()
     
@@ -64,12 +70,7 @@ async def signup(signup_data: UserSignup):
 
 @router.post("/login")
 async def login(login_data: UserLogin):
-    db = get_database()
-    if db is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database connection is not active"
-        )
+    db = await _require_database()
         
     email_clean = login_data.email.strip().lower()
     
@@ -104,12 +105,7 @@ async def login(login_data: UserLogin):
 
 @router.post("/google")
 async def google_login(google_req: GoogleLoginRequest):
-    db = get_database()
-    if db is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database connection is not active"
-        )
+    db = await _require_database()
         
     # Verify Google token
     payload = verify_google_token(google_req.id_token)
@@ -173,12 +169,7 @@ async def google_login(google_req: GoogleLoginRequest):
 
 @router.post("/otp/send")
 async def send_otp(otp_req: SendOTPRequest):
-    db = get_database()
-    if db is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database connection is not active"
-        )
+    db = await _require_database()
     
     email_clean = otp_req.email.strip().lower()
     if not email_clean:
@@ -218,12 +209,7 @@ async def send_otp(otp_req: SendOTPRequest):
 
 @router.post("/otp/verify")
 async def verify_otp(verify_req: VerifyOTPRequest):
-    db = get_database()
-    if db is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database connection is not active"
-        )
+    db = await _require_database()
         
     email_clean = verify_req.email.strip().lower()
     otp_input = verify_req.otp.strip()
