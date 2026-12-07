@@ -55,11 +55,15 @@ def reset_db_state(monkeypatch):
     db_config.client = None
     db_config.db = None
     db_config.last_error = None
+    db_config.last_error_type = None
+    db_config._config_source = "localhost_fallback"
     db_config._last_attempt_at = 0.0
     yield
     db_config.client = None
     db_config.db = None
     db_config.last_error = None
+    db_config.last_error_type = None
+    db_config._config_source = "localhost_fallback"
     db_config._last_attempt_at = 0.0
 
 
@@ -144,7 +148,11 @@ def test_auth_and_health_lazily_connect_without_lifespan(monkeypatch):
     client = TestClient(main.combined_app)
     health_res = client.get("/api/health")
     assert health_res.status_code == 200
-    assert health_res.json() == {"status": "ok", "database": "connected"}
+    assert health_res.json() == {
+        "status": "ok",
+        "database": "connected",
+        "config_source": "MONGODB_URL",
+    }
 
     login_res = client.post(
         "/api/auth/login",

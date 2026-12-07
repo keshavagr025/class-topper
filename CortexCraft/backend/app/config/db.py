@@ -20,12 +20,15 @@ _RETRY_COOLDOWN_SEC = 5.0
 client = None
 db = None
 last_error: Optional[str] = None
+last_error_type: Optional[str] = None
+_config_source: str = "localhost_fallback"
 _last_attempt_at: float = 0.0
 _connect_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _resolve_mongo_url() -> str:
     """Resolve MongoDB connection string from DATABASE_URL, MONGODB_URL, or MONGO_URL."""
+    global _config_source
     if not (os.getenv("DATABASE_URL") or os.getenv("MONGODB_URL") or os.getenv("MONGO_URL")):
         app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         load_dotenv(os.path.join(app_dir, ".env"))
@@ -34,13 +37,19 @@ def _resolve_mongo_url() -> str:
     for key in ("DATABASE_URL", "MONGODB_URL", "MONGO_URL"):
         val = (os.getenv(key) or "").strip().strip('"').strip("'")
         if val:
-            candidates.append(val)
+            candidates.append((key, val))
 
-    for val in candidates:
+    for key, val in candidates:
         if val.startswith(("mongodb://", "mongodb+srv://")):
+            _config_source = key
             return val
 
-    return candidates[0] if candidates else LOCAL_FALLBACK_URL
+    if candidates:
+        _config_source = candidates[0][0]
+        return candidates[0][1]
+
+    _config_source = "localhost_fallback"
+    return LOCAL_FALLBACK_URL
 
 
 # Keep module attribute for backwards compatibility; refreshed dynamically on connect.
@@ -70,10 +79,11 @@ def _build_client(uri: str, timeout_ms: int) -> AsyncIOMotorClient:
 
 
 async def connect_to_mongo():
-    global client, db, MONGODB_URL, last_error, _last_attempt_at
+    global client, db, MONGODB_URL, last_error, last_error_type, _last_attempt_at
     MONGODB_URL = _resolve_mongo_url()
     _last_attempt_at = time.monotonic()
     last_error = None
+    last_error_type = None
 
     try:
         candidate_client = _build_client(MONGODB_URL, timeout_ms=_DEFAULT_TIMEOUT_MS)
@@ -89,6 +99,7 @@ async def connect_to_mongo():
         return db
     except ServerSelectionTimeoutError as e:
         last_error = str(e)
+        last_error_type = type(e).__name__
         print(f"[DB] ERROR: Could not connect to MongoDB: {e}")
         print("Possible reasons:")
         print("   1. Your current IP (or Render outbound IP) might not be whitelisted on MongoDB Atlas (0.0.0.0/0).")
@@ -107,6 +118,7 @@ async def connect_to_mongo():
                 client = fallback_client
                 db = fallback_db
                 last_error = None
+                last_error_type = None
                 print("[DB] Fallback successful! Connected to Local MongoDB.")
                 return db
             except Exception as fallback_err:
@@ -115,6 +127,7 @@ async def connect_to_mongo():
         db = None
     except Exception as e:
         last_error = str(e)
+        last_error_type = type(e).__name__
         print(f"[DB] Unexpected error connecting to MongoDB: {e}")
         db = None
 
@@ -135,13 +148,14 @@ async def ensure_database():
 
 
 async def close_mongo_connection():
-    global client, db, last_error, _last_attempt_at
+    global client, db, last_error, last_error_type, _last_attempt_at
     if client is not None:
         client.close()
         print("[DB] Closed MongoDB connection")
     client = None
     db = None
     last_error = None
+    last_error_type = None
     _last_attempt_at = 0.0
 
 
@@ -151,3 +165,10 @@ def get_database():
 
 def get_last_db_error() -> Optional[str]:
     return last_error
+
+
+def get_connection_meta() -> dict:
+    return {
+        "config_source": _config_source,
+        "error_type": last_error_type,
+    }

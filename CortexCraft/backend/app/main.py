@@ -44,7 +44,7 @@ from summarizer_app.study_plan import router as study_plan_router
 # pyrefly: ignore [missing-import]
 from routes.auth import router as auth_router
 # pyrefly: ignore [missing-import]
-from config.db import connect_to_mongo, close_mongo_connection, ensure_database
+from config.db import connect_to_mongo, close_mongo_connection, ensure_database, get_connection_meta
 # pyrefly: ignore [missing-import]
 from socket_coding import sio          # Socket.IO AsyncServer instance
 
@@ -123,16 +123,23 @@ def root():
 async def health_check():
     database = await ensure_database()
     db_connected = False
+    ping_error_type = None
     if database is not None:
         try:
             await database.client.admin.command("ping")
             db_connected = True
-        except Exception:
+        except Exception as e:
+            ping_error_type = type(e).__name__
             db_connected = False
-    return {
+    meta = get_connection_meta()
+    payload = {
         "status": "ok" if db_connected else "degraded",
         "database": "connected" if db_connected else "disconnected",
+        "config_source": meta["config_source"],
     }
+    if not db_connected:
+        payload["error_type"] = ping_error_type or meta["error_type"]
+    return payload
 
 
 # ── Wrap FastAPI with Socket.IO ───────────────────────────────────────────────
