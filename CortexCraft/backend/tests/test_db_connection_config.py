@@ -160,3 +160,56 @@ def test_auth_and_health_lazily_connect_without_lifespan(monkeypatch):
     )
     assert login_res.status_code == 401
     assert login_res.json()["detail"] == "Invalid email or password"
+
+
+def test_srv_to_standard_uri_preserves_credentials_and_merges_txt_options(monkeypatch):
+    monkeypatch.setattr(
+        db_config,
+        "_resolve_srv_via_public_dns",
+        lambda host: (
+            ["shard-00-00.example.net:27017", "shard-00-01.example.net:27017"],
+            "authSource=admin&replicaSet=atlas-test-shard-0",
+        ),
+    )
+
+    std_uri = db_config._srv_to_standard_uri(
+        "mongodb+srv://user1:pass%21@cluster.example.net/?appName=cortexcraft"
+    )
+    assert std_uri is not None
+    assert std_uri.startswith("mongodb://user1:pass%21@shard-00-00.example.net:27017,shard-00-01.example.net:27017/")
+    assert "authSource=admin" in std_uri
+    assert "replicaSet=atlas-test-shard-0" in std_uri
+    assert "appName=cortexcraft" in std_uri
+    assert "tls=true" in std_uri
+
+
+@pytest.mark.asyncio
+async def test_connect_to_mongo_falls_back_when_srv_dns_fails(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "mongodb+srv://user1:pass1@cluster.example.net/?appName=cortexcraft")
+    monkeypatch.setattr(
+        db_config,
+        "_resolve_srv_via_public_dns",
+        lambda host: (
+            ["shard-00-00.example.net:27017"],
+            "authSource=admin&replicaSet=atlas-test-shard-0",
+        ),
+    )
+
+    seen_uris = []
+
+    def fake_client(uri, **kwargs):
+        seen_uris.append(uri)
+        if uri.startswith("mongodb+srv://"):
+            raise db_config.ConfigurationError(
+                "The DNS query name does not exist: _mongodb._tcp.cluster.example.net."
+            )
+        return _FakeMotorClient(uri, should_fail=False, **kwargs)
+
+    monkeypatch.setattr(db_config, "AsyncIOMotorClient", fake_client)
+
+    connected = await db_config.connect_to_mongo()
+    assert connected is not None
+    assert len(seen_uris) == 2
+    assert seen_uris[0].startswith("mongodb+srv://")
+    assert seen_uris[1].startswith("mongodb://user1:pass1@shard-00-00.example.net:27017/")
+    assert db_config.get_last_db_error() is None

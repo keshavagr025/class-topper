@@ -1,16 +1,27 @@
 import asyncio
 import os
 import time
+import urllib.parse
 import weakref
 from typing import Optional
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo.errors import ServerSelectionTimeoutError
+from pymongo.errors import ConfigurationError, ServerSelectionTimeoutError
 
 try:
     import certifi
 except ImportError:
     certifi = None
+
+try:
+    import dns.resolver
+except ImportError:
+    dns = None
+
+try:
+    import requests
+except ImportError:
+    requests = None
 
 DATABASE_NAME = "cortexcraft"
 LOCAL_FALLBACK_URL = "mongodb://localhost:27017"
@@ -65,6 +76,109 @@ def _get_connect_lock() -> asyncio.Lock:
     return lock
 
 
+def _is_srv_dns_error(err: Exception) -> bool:
+    msg = str(err).lower()
+    return isinstance(err, ConfigurationError) or any(
+        token in msg
+        for token in (
+            "_mongodb._tcp",
+            "dns query name does not exist",
+            "nameservers failed",
+            "resolution lifetime expired",
+            "nxdomain",
+        )
+    )
+
+
+def _resolve_srv_via_public_dns(hostname: str) -> tuple[list[str], str]:
+    """Resolve MongoDB SRV and TXT records using public DNS (UDP then DoH)."""
+    srv_name = f"_mongodb._tcp.{hostname}"
+
+    if dns is not None:
+        try:
+            resolver = dns.resolver.Resolver(configure=False)
+            resolver.nameservers = ["8.8.8.8", "1.1.1.1", "8.8.4.4"]
+            resolver.lifetime = 5.0
+
+            srv_answers = resolver.resolve(srv_name, "SRV")
+            hosts = sorted(
+                f"{str(rdata.target).rstrip('.')}:{rdata.port}"
+                for rdata in srv_answers
+            )
+            txt_query = ""
+            try:
+                txt_answers = resolver.resolve(hostname, "TXT")
+                txt_query = "&".join(
+                    part.decode("utf-8") if isinstance(part, bytes) else str(part)
+                    for rdata in txt_answers
+                    for part in rdata.strings
+                )
+            except Exception:
+                txt_query = ""
+            if hosts:
+                return hosts, txt_query
+        except Exception:
+            pass
+
+    if requests is not None:
+        srv_resp = requests.get(
+            "https://dns.google/resolve",
+            params={"name": srv_name, "type": "SRV"},
+            timeout=5,
+        )
+        srv_resp.raise_for_status()
+        hosts = []
+        for ans in srv_resp.json().get("Answer", []):
+            parts = str(ans.get("data", "")).split()
+            if len(parts) >= 4:
+                port = parts[2]
+                target = parts[3].rstrip(".")
+                hosts.append(f"{target}:{port}")
+        hosts = sorted(set(hosts))
+
+        txt_query = ""
+        try:
+            txt_resp = requests.get(
+                "https://dns.google/resolve",
+                params={"name": hostname, "type": "TXT"},
+                timeout=5,
+            )
+            if txt_resp.ok:
+                chunks = [
+                    str(ans.get("data", "")).replace('" "', "").strip().strip('"')
+                    for ans in txt_resp.json().get("Answer", [])
+                    if ans.get("data")
+                ]
+                txt_query = "&".join(chunks)
+        except Exception:
+            txt_query = ""
+
+        if hosts:
+            return hosts, txt_query
+
+    raise RuntimeError(f"Unable to resolve SRV records for {hostname}")
+
+
+def _srv_to_standard_uri(srv_uri: str) -> Optional[str]:
+    """Convert a mongodb+srv:// URI into a standard mongodb:// URI via public DNS."""
+    parsed = urllib.parse.urlsplit(srv_uri)
+    if parsed.scheme.lower() != "mongodb+srv" or not parsed.hostname:
+        return None
+
+    hosts, txt_query = _resolve_srv_via_public_dns(parsed.hostname)
+    txt_params = dict(urllib.parse.parse_qsl(txt_query, keep_blank_values=True))
+    orig_params = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
+    merged = {**txt_params, **orig_params}
+    if not any(k.lower() in ("tls", "ssl") for k in merged):
+        merged["tls"] = "true"
+
+    userinfo = parsed.netloc.rsplit("@", 1)[0] if "@" in parsed.netloc else ""
+    new_netloc = f"{userinfo}@{','.join(hosts)}" if userinfo else ",".join(hosts)
+    path = parsed.path or "/"
+    query = urllib.parse.urlencode(merged)
+    return urllib.parse.urlunsplit(("mongodb", new_netloc, path, query, ""))
+
+
 def _build_client(uri: str, timeout_ms: int) -> AsyncIOMotorClient:
     kwargs: dict = {
         "serverSelectionTimeoutMS": timeout_ms,
@@ -78,6 +192,18 @@ def _build_client(uri: str, timeout_ms: int) -> AsyncIOMotorClient:
     return AsyncIOMotorClient(uri, **kwargs)
 
 
+async def _connect_with_uri(uri: str, timeout_ms: int):
+    global client, db
+    candidate_client = _build_client(uri, timeout_ms=timeout_ms)
+    candidate_db = candidate_client[DATABASE_NAME]
+    await candidate_client.admin.command("ping")
+    if client is not None and client is not candidate_client:
+        client.close()
+    client = candidate_client
+    db = candidate_db
+    return candidate_db
+
+
 async def connect_to_mongo():
     global client, db, MONGODB_URL, last_error, last_error_type, _last_attempt_at
     MONGODB_URL = _resolve_mongo_url()
@@ -86,17 +212,9 @@ async def connect_to_mongo():
     last_error_type = None
 
     try:
-        candidate_client = _build_client(MONGODB_URL, timeout_ms=_DEFAULT_TIMEOUT_MS)
-        candidate_db = candidate_client[DATABASE_NAME]
-
-        # Trigger a simple command to verify connectivity
-        await candidate_client.admin.command("ping")
-        if client is not None and client is not candidate_client:
-            client.close()
-        client = candidate_client
-        db = candidate_db
+        connected_db = await _connect_with_uri(MONGODB_URL, timeout_ms=_DEFAULT_TIMEOUT_MS)
         print(f"[DB] Successfully connected to MongoDB: {DATABASE_NAME}")
-        return db
+        return connected_db
     except ServerSelectionTimeoutError as e:
         last_error = str(e)
         last_error_type = type(e).__name__
@@ -110,22 +228,29 @@ async def connect_to_mongo():
         if "mongodb+srv" in MONGODB_URL or not MONGODB_URL.startswith(LOCAL_FALLBACK_URL):
             print("[DB] Attempting to fallback to Local MongoDB (localhost:27017)...")
             try:
-                fallback_client = _build_client(LOCAL_FALLBACK_URL, timeout_ms=2000)
-                fallback_db = fallback_client[DATABASE_NAME]
-                await fallback_client.admin.command("ping")
-                if client is not None:
-                    client.close()
-                client = fallback_client
-                db = fallback_db
+                connected_db = await _connect_with_uri(LOCAL_FALLBACK_URL, timeout_ms=2000)
                 last_error = None
                 last_error_type = None
                 print("[DB] Fallback successful! Connected to Local MongoDB.")
-                return db
+                return connected_db
             except Exception as fallback_err:
                 last_error = f"{e} | local fallback failed: {fallback_err}"
                 print("[DB] Local MongoDB also unavailable.")
         db = None
     except Exception as e:
+        if MONGODB_URL.lower().startswith("mongodb+srv://") and _is_srv_dns_error(e):
+            print(f"[DB] SRV DNS lookup failed ({e}); retrying via public DNS fallback...")
+            try:
+                std_uri = await asyncio.to_thread(_srv_to_standard_uri, MONGODB_URL)
+                if std_uri:
+                    connected_db = await _connect_with_uri(std_uri, timeout_ms=_DEFAULT_TIMEOUT_MS)
+                    last_error = None
+                    last_error_type = None
+                    print(f"[DB] Successfully connected to MongoDB via DNS fallback: {DATABASE_NAME}")
+                    return connected_db
+            except Exception as fallback_err:
+                e = fallback_err
+
         last_error = str(e)
         last_error_type = type(e).__name__
         print(f"[DB] Unexpected error connecting to MongoDB: {e}")
