@@ -25,5 +25,7 @@ pypdf
 # Optional (summary model)
 transformers
 torch
+numpy
+scikit-learn
 pyjwt
 bcrypt

@@ -1,0 +1,14 @@
+
+    Alex Chen
+    Fullstack Software Engineer
+    alex.chen@example.com | github.com/alexchen | linkedin.com/in/alexchen
+
+    EXPERIENCE
+    Software Engineer - CloudTech Solutions (2023 - Present)
+    - Developed scalable microservices using FastAPI, Python, and Docker.
+    - Built responsive React dashboards with TypeScript and Framer Motion.
+    - Optimized MongoDB query pipelines, reducing read latency by 35%.
+
+    SKILLS
+    Python, TypeScript, React, FastAPI, Node.js, Docker, MongoDB, Redis, Git, CI/CD
+    
